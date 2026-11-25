@@ -1,3 +1,45 @@
+# Firmware 6.24.12-rc1 — one zero second, three logo seconds
+
+The first second of an existing post-countdown interval now shows red 00:00;
+the rest shows the logo. GPIO33 output, T*-4s start, absolute per-second
+schedule and segment durations are unchanged. Reflash timers; use controller
+6.23.33 for matching phase labels. See [release/build/bench notes](../CONTROLLER_6_23_33_FIRMWARE_6_24_12_COMPLETION_ZERO.md).
+
+Earlier entries below describe historical releases.
+
+# Firmware 6.24.11-rc1 — first signal scheduled from T*
+
+The first start logo and steady active-LOW GPIO33 signal use [T*-4s,T*) rather
+than START_AT acceptance time. Late callbacks cannot extend that interval.
+ARM previews MM:SS until the scheduled logo; COMMIT stays countdown-only.
+Rebuild/reflash timers. Controller 6.23.31 is compatible; the bundled 6.23.32
+only refreshes its release reference. See [release/build/bench notes](../CONTROLLER_6_23_32_FIRMWARE_6_24_11_SCHEDULED_START.md).
+
+Earlier release entries below are historical and may describe old behavior.
+
+# Firmware 6.24.10-rc1 — separate start and completion signals
+
+Use with controller 6.23.31. Active-LOW GPIO33 start signals remain steady for
+four seconds; completion signals can run only at the global program end or at
+every repetition. The continuous RTC schedule is preserved. New optional
+START_AT/EXEC_STATUS fields negotiate the policy. See [release and bench
+notes](../CONTROLLER_6_23_31_FIRMWARE_6_24_10_SIGNALS.md).
+
+Previous release entries follow.
+
+# Firmware 6.24.9-rc1 — production RTC RMS limit
+
+Production START uses a separate 10 us fit RMS ceiling. Manual/qualification
+START retains 3 us. The 129-point fit window and 129 accepted recovery-edge
+requirement are unchanged, including the existing production allowance for one
+rejected fit point. GPIO33 stays active-LOW, COMMIT stays GPIO17, and the initial
+four-second signal still begins at START_AT acceptance. Use controller 6.23.20
+for its 6.5-second lead and revised recovery policy. Rebuild/reflash every timer
+participating in the updated production run; analyzer 10.1.1 is unchanged.
+See [release and build notes](../PRODUCTION_RECOVERY_fw6_24_9_ctl6_23_20.md).
+
+The entries below are historical.
+
 # Firmware 6.24.8-rc1 — optional repetition-start logo and output
 
 The controller can request a four-second start logo and steady active-LOW GPIO33

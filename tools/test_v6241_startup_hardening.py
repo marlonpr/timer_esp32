@@ -49,7 +49,8 @@ def main():
         unit = output / 'ds3231_test'
         run(['gcc', '-std=c11', *flags, *includes, host/'ds3231_test.c', *objects, '-o', unit])
         run([unit])
-        (output/'startup_functions.inc').write_text('\n'.join(function(source, name) for name in (
+        production_rms=next(line for line in source.splitlines() if line.startswith('constexpr double kRtcProductionMaximumFitRmsUs'))
+        (output/'startup_functions.inc').write_text(production_rms+'\n'+'\n'.join(function(source, name) for name in (
             'InitialiseRtcDiscipline', 'InitialiseWifi', 'RtcRunGateQualified', 'app_main')))
         for lock in (0, 1):
             boot = output / f'startup_lock_{lock}'

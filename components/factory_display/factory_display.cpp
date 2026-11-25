@@ -96,6 +96,7 @@ struct DisplayCommand {
     uint32_t repeat_count{1};
     uint32_t logo_seconds{};
     uint32_t repeat_start_seconds{};
+    uint32_t repeat_end_seconds{factory_timer::kLegacyRepeatEndSeconds};
 };
 
 struct BoundaryTraceRecord {
@@ -246,6 +247,9 @@ bool s_boundary_trace_overflow = false;
 esp_timer_handle_t s_boundary_publish_timer = nullptr;
 std::atomic<uint32_t> s_prepared_sequence{0};
 std::atomic<uint32_t> s_scheduled_sequence{0};
+// The pre-start logo uses the same frame publication mechanism, but must not
+// emit a countdown COMMIT marker, consume boundary 0, or affect its health.
+std::atomic<bool> s_scheduled_countdown_boundary{true};
 std::atomic<uint32_t> s_published_sequence{0};
 std::atomic<uint32_t> s_frame_not_ready_count{0};
 std::atomic<uint32_t> s_publish_sequence_counter{0};
@@ -331,6 +335,7 @@ void CancelBoundaryPublishTimer() {
 void IRAM_ATTR BoundaryPublishTimerCallback(void*) {
     const uint32_t sequence = s_scheduled_sequence.load(std::memory_order_acquire);
     const uint32_t prepared = s_prepared_sequence.load(std::memory_order_acquire);
+    const bool countdown_boundary = s_scheduled_countdown_boundary.load(std::memory_order_acquire);
     const int64_t callback_entry_us = esp_timer_get_time();
 
     // Write the shared sample field-by-field. Avoid aggregate initialization or
@@ -352,7 +357,7 @@ void IRAM_ATTR BoundaryPublishTimerCallback(void*) {
         // timestamp covers the combined active-index store + bare GPIO write.
         const int64_t begin_us = esp_timer_get_time();
         factory_display_backend_publish_prepared_from_isr();
-        TogglePresentationDiagnosticEdgeFromIsr();
+        if (countdown_boundary) TogglePresentationDiagnosticEdgeFromIsr();
         const int64_t end_us = esp_timer_get_time();
         s_published_sequence.store(sequence, std::memory_order_release);
         s_isr_last_sample.publish_marker_begin_us = begin_us;
@@ -361,13 +366,13 @@ void IRAM_ATTR BoundaryPublishTimerCallback(void*) {
         s_isr_last_sample.marker_level = static_cast<uint8_t>(
             s_presentation_diagnostic_level.load(std::memory_order_relaxed));
         s_isr_last_sample.published = true;
-        cpu0_latency_monitor_note_commit(
+        if (countdown_boundary) cpu0_latency_monitor_note_commit(
             s_isr_last_sample.boundary,
             s_isr_last_sample.target_local_us,
             callback_entry_us,
             begin_us,
             end_us);
-    } else {
+    } else if (countdown_boundary) {
         s_frame_not_ready_count.fetch_add(1U, std::memory_order_relaxed);
     }
 
@@ -403,10 +408,11 @@ bool ArmBoundaryPublish(uint32_t boundary,
                         uint32_t sequence,
                         int64_t disciplined_us,
                         int64_t target_local_us,
-                        int64_t* arm_us_out) {
+                        int64_t* arm_us_out,
+                        bool countdown_boundary = true) {
     if (s_boundary_publish_timer == nullptr) return false;
     target_local_us = PresentationTargetLocalUs(target_local_us);
-    cpu0_latency_monitor_set_commit_target(boundary, target_local_us);
+    if (countdown_boundary) cpu0_latency_monitor_set_commit_target(boundary, target_local_us);
     if (esp_timer_is_active(s_boundary_publish_timer)) {
         (void)esp_timer_stop(s_boundary_publish_timer);
     }
@@ -418,6 +424,7 @@ bool ArmBoundaryPublish(uint32_t boundary,
     seed.target_local_us = target_local_us;
     seed.prepared_sequence = s_prepared_sequence.load(std::memory_order_acquire);
     s_isr_last_sample = seed;
+    s_scheduled_countdown_boundary.store(countdown_boundary, std::memory_order_release);
     s_scheduled_sequence.store(sequence, std::memory_order_release);
 
     // esp_timer_start_once() takes a relative timeout. Sample as close as
@@ -430,7 +437,7 @@ bool ArmBoundaryPublish(uint32_t boundary,
         // The frame completed, but not before its intended boundary. Count this
         // as a frame-not-ready-at-deadline event even though we still publish
         // it immediately so the display can recover on the next frame.
-        s_frame_not_ready_count.fetch_add(1U, std::memory_order_relaxed);
+        if (countdown_boundary) s_frame_not_ready_count.fetch_add(1U, std::memory_order_relaxed);
         delay_us = 1;
     }
 
@@ -1100,6 +1107,31 @@ void RenderFinishedToBackBuffer() {
     RenderMinutesSeconds(0, 255, 0, 0);
 }
 
+void RenderSegmentFrameToBackBuffer(const DisplayCommand& command, uint32_t elapsed) {
+    const uint32_t remaining = factory_timer::RepeatRemaining(command.duration_seconds, command.repeat_count, elapsed,
+        command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds);
+    if (remaining != 0) {
+        RenderRunningToBackBuffer(remaining);
+        return;
+    }
+
+    const uint64_t segment_seconds = factory_timer::SegmentSeconds(command.duration_seconds, command.repeat_count,
+        command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds);
+    const uint64_t cycle = static_cast<uint64_t>(command.duration_seconds) +
+        factory_timer::RepeatEndSeconds(command.logo_seconds, command.repeat_end_seconds) + command.repeat_start_seconds;
+    // Reuse the first second of the existing gap: 00:00 for one RTC second,
+    // then logo. No extra boundary, GPIO phase, repetition or segment time.
+    const bool completion_zero = elapsed < segment_seconds && cycle != 0 && elapsed % cycle == command.duration_seconds;
+    if (completion_zero) {
+        RenderFinishedToBackBuffer();
+    } else if ((command.repeat_end_seconds == factory_timer::kLegacyRepeatEndSeconds && command.logo_seconds != 0) ||
+               (command.repeat_end_seconds != factory_timer::kLegacyRepeatEndSeconds && elapsed < segment_seconds)) {
+        RenderIdleToBackBuffer();
+    } else {
+        RenderFinishedToBackBuffer();
+    }
+}
+
 bool TryReceiveReplacement(DisplayCommand* replacement) {
     return xQueueReceive(s_command_queue, replacement, 0) == pdTRUE;
 }
@@ -1235,12 +1267,6 @@ void DisplayTask(void*) {
 #endif
         ResetDisplayHealth(command.command_id);
 
-        // Make the idle/device ID frame visible while armed, then pre-render
-        // the first countdown frame. Nothing visible changes until deadline.
-        RenderIdleToBackBuffer();
-        factory_display_backend_flip();
-        RenderRunningToBackBuffer(command.duration_seconds);
-
         // Runtime task identities were cached before the command socket opened.
         // ARM and RUNNING must not call uxTaskGetSystemState() or scan stacks.
 
@@ -1252,6 +1278,57 @@ void DisplayTask(void*) {
         // unchanged; the refresh task makes the prepared frame visible only at
         // its next complete HUB75 scan boundary.
         const int64_t start_disciplined_us = command.start_disciplined_us;
+        const bool start_signal = command.logo_seconds == factory_timer::kRepetitionLogoSeconds ||
+                                  command.repeat_start_seconds == factory_timer::kRepetitionLogoSeconds;
+        if (start_signal) {
+            // Show the upcoming MM:SS while ARMED, then publish the logo at
+            // T*-4s. Do not show it early just because START_AT arrived early.
+            RenderRunningToBackBuffer(command.duration_seconds);
+            factory_display_backend_flip();
+            RenderIdleToBackBuffer();
+            const int64_t intro_disciplined_us = start_disciplined_us - 4000000;
+            int64_t intro_publish_request_local_us{};
+#if CONFIG_IDF_TARGET_ESP32
+            const uint32_t intro_sequence = MakePublishSequence(0);
+            MarkPreparedFrame(intro_sequence);
+            if (!ArmBoundaryPublish(0, intro_sequence, intro_disciplined_us,
+                                    rtc_discipline_disciplined_to_local_us(intro_disciplined_us), nullptr, false)) {
+                if (!WaitUntilDisciplinedOrReplacement(intro_disciplined_us, &replacement, nullptr, nullptr)) {
+                    command = replacement;
+                    xQueueOverwrite(s_command_queue, &command);
+                    continue;
+                }
+                factory_display_backend_flip();
+                intro_publish_request_local_us = esp_timer_get_time();
+            } else if (!WaitForBoundaryPublishOrReplacement(intro_sequence, &replacement)) {
+                command = replacement;
+                xQueueOverwrite(s_command_queue, &command);
+                continue;
+            } else {
+                // Timestamp the publication itself, not when this task wakes
+                // after the ISR. The HUB75 refresh still commits at frame end.
+                intro_publish_request_local_us = s_isr_last_sample.publish_marker_end_us;
+            }
+            s_prepared_sequence.store(0, std::memory_order_release);
+#else
+            if (!WaitUntilDisciplinedOrReplacement(intro_disciplined_us, &replacement, nullptr, nullptr)) {
+                command = replacement;
+                xQueueOverwrite(s_command_queue, &command);
+                continue;
+            }
+            factory_display_backend_flip();
+            intro_publish_request_local_us = esp_timer_get_time();
+#endif
+            ESP_LOGI(kTag, "START_SIGNAL command=%016llX begin_disciplined_us=%lld end_disciplined_us=%lld logo_publish_request_local_us=%lld",
+                     static_cast<unsigned long long>(command.command_id),
+                     static_cast<long long>(intro_disciplined_us),
+                     static_cast<long long>(start_disciplined_us),
+                     static_cast<long long>(intro_publish_request_local_us));
+        } else {
+            RenderIdleToBackBuffer();
+            factory_display_backend_flip();
+        }
+        RenderRunningToBackBuffer(command.duration_seconds);
         int64_t commit_lateness_us = 0;
         [[maybe_unused]] int64_t worst_flip_lateness_us = 0;
         bool superseded = false;
@@ -1370,14 +1447,8 @@ void DisplayTask(void*) {
 #endif
 
 #if CONFIG_IDF_TARGET_ESP32
-        for (uint32_t elapsed = 1; elapsed <= factory_timer::SegmentSeconds(command.duration_seconds, command.repeat_count, command.logo_seconds, command.repeat_start_seconds); ++elapsed) {
-            const uint32_t remaining = factory_timer::RepeatRemaining(command.duration_seconds, command.repeat_count, elapsed, command.logo_seconds, command.repeat_start_seconds);
-            if (remaining == 0) {
-                if (command.logo_seconds != 0) RenderIdleToBackBuffer();
-                else RenderFinishedToBackBuffer();
-            } else {
-                RenderRunningToBackBuffer(remaining);
-            }
+        for (uint32_t elapsed = 1; elapsed <= factory_timer::SegmentSeconds(command.duration_seconds, command.repeat_count, command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds); ++elapsed) {
+            RenderSegmentFrameToBackBuffer(command, elapsed);
 
             const int64_t boundary_disciplined_us =
                 start_disciplined_us + static_cast<int64_t>(elapsed) * 1000000LL;
@@ -1453,14 +1524,8 @@ void DisplayTask(void*) {
             s_prepared_sequence.store(0, std::memory_order_release);
         }
 #else
-        for (uint32_t elapsed = 1; elapsed <= factory_timer::SegmentSeconds(command.duration_seconds, command.repeat_count, command.logo_seconds, command.repeat_start_seconds); ++elapsed) {
-            const uint32_t remaining = factory_timer::RepeatRemaining(command.duration_seconds, command.repeat_count, elapsed, command.logo_seconds, command.repeat_start_seconds);
-            if (remaining == 0) {
-                if (command.logo_seconds != 0) RenderIdleToBackBuffer();
-                else RenderFinishedToBackBuffer();
-            } else {
-                RenderRunningToBackBuffer(remaining);
-            }
+        for (uint32_t elapsed = 1; elapsed <= factory_timer::SegmentSeconds(command.duration_seconds, command.repeat_count, command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds); ++elapsed) {
+            RenderSegmentFrameToBackBuffer(command, elapsed);
 
             const int64_t boundary_disciplined_us =
                 start_disciplined_us + static_cast<int64_t>(elapsed) * 1000000LL;
@@ -1647,7 +1712,7 @@ extern "C" bool factory_display_init(const char* device_id, uint8_t brightness) 
     if (!factory_output::Init()) {
         ESP_LOGE(kTag, "GPIO33 repetition output could not initialize; logo START will be refused");
     } else {
-        ESP_LOGI(kTag, "Repetition output ready: GPIO33 active=LOW idle=HIGH startup=4s LOW logo=4s blink=500ms LOW/500ms HIGH");
+        ESP_LOGI(kTag, "Repetition output ready: GPIO33 active=LOW idle=HIGH startup=[T*-4s,T*) LOW logo=4s blink=500ms LOW/500ms HIGH");
     }
 
     // Establish a known visible idle frame before the scheduler task starts.
@@ -1705,12 +1770,20 @@ extern "C" void factory_display_arm_program(int64_t local_start_us, int64_t star
 extern "C" void factory_display_arm_repetitions(int64_t local_start_us, int64_t start_disciplined_us,
     uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds,
     uint32_t repeat_start_seconds, uint64_t command_id) {
+    factory_display_arm_signals(local_start_us, start_disciplined_us, duration_seconds, repeat_count,
+        logo_seconds, repeat_start_seconds, factory_timer::kLegacyRepeatEndSeconds, command_id);
+}
+
+extern "C" void factory_display_arm_signals(int64_t local_start_us, int64_t start_disciplined_us,
+    uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds,
+    uint32_t repeat_start_seconds, uint32_t repeat_end_seconds, uint64_t command_id) {
     if (!s_ready.load() || s_command_queue == nullptr || repeat_count == 0) return;
-    factory_output::Schedule(start_disciplined_us, duration_seconds, repeat_count, logo_seconds, repeat_start_seconds);
+    factory_output::Schedule(start_disciplined_us, duration_seconds, repeat_count, logo_seconds, repeat_start_seconds, repeat_end_seconds);
     DisplayCommand command{};
     command.repeat_count = repeat_count;
     command.logo_seconds = logo_seconds;
     command.repeat_start_seconds = repeat_start_seconds;
+    command.repeat_end_seconds = repeat_end_seconds;
     command.type = DisplayCommand::Type::Arm;
     command.local_start_us = local_start_us;
     command.start_disciplined_us = start_disciplined_us;

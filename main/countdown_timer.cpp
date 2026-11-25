@@ -29,6 +29,7 @@ AckResult CountdownTimer::Apply(const CommandPacket& command, int64_t now_micros
                     (old.plan_id != command.plan_id || old.segment_index != command.segment_index ||
                      old.duration_seconds != command.duration_seconds || old.repeat_count != command.repeat_count ||
                      old.logo_seconds != command.logo_seconds || old.repeat_start_seconds != command.repeat_start_seconds ||
+                     old.repeat_end_seconds != command.repeat_end_seconds ||
                      old.first_repeat != command.first_repeat || old.total_repeats != command.total_repeats ||
                      old.start_at_master_us != command.start_at_master_us ||
                      old.expected_boot_id != command.expected_boot_id ||
@@ -44,13 +45,13 @@ AckResult CountdownTimer::Apply(const CommandPacket& command, int64_t now_micros
             return AckResult::Invalid;
         if (command.type != CommandType::StartAt ||
             !ValidSegment(command.duration_seconds, command.repeat_count, command.first_repeat,
-                          command.total_repeats, command.segment_index, command.logo_seconds, command.repeat_start_seconds)) return AckResult::Invalid;
+                          command.total_repeats, command.segment_index, command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds)) return AckResult::Invalid;
         if (state_ == TimerState::Armed || state_ == TimerState::Running) return AckResult::Busy;
         if (command.plan_id == last_plan_id_ && (command.segment_index < last_segment_index_ ||
             (command.segment_index == last_segment_index_ && !cancelled_before_start_))) return AckResult::Invalid;
     }
 
-    if (command.type == CommandType::StartAt && absolute_local_start_microseconds - now_microseconds < (command.logo_seconds == 0 ? 1LL : 4001000LL)) {
+    if (command.type == CommandType::StartAt && absolute_local_start_microseconds - now_microseconds < (command.logo_seconds == 0 && command.repeat_start_seconds == 0 ? 1LL : 4001000LL)) {
         return AckResult::Late;
     }
 
@@ -100,23 +101,23 @@ TimerSnapshot CountdownTimer::Update(int64_t now_local_microseconds,
             ? scheduled_running_microseconds_ : now_running_microseconds;
         end_running_microseconds_ =
             start_running_microseconds_ +
-            static_cast<int64_t>(SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds)) * 1000000LL;
+            static_cast<int64_t>(SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds)) * 1000000LL;
     }
 
     if (state_ == TimerState::Running) {
         const int64_t elapsed =
             std::max<int64_t>(0, now_running_microseconds - start_running_microseconds_);
         elapsed_segment_microseconds_ = std::min<int64_t>(elapsed,
-            static_cast<int64_t>(SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds)) * 1000000LL);
+            static_cast<int64_t>(SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds)) * 1000000LL);
         const uint64_t elapsed_seconds = static_cast<uint64_t>(elapsed / 1000000LL);
         elapsed_segment_seconds_ = static_cast<uint32_t>(std::min<uint64_t>(
-            elapsed_seconds, SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds)));
-        if (elapsed_seconds >= SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds)) {
+            elapsed_seconds, SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds)));
+        if (elapsed_seconds >= SegmentSeconds(duration_seconds_, segment_.repeat_count, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds)) {
             remaining_seconds_ = 0;
             state_ = TimerState::Finished;
         } else {
             remaining_seconds_ =
-                RepeatRemaining(duration_seconds_, segment_.repeat_count, elapsed_seconds, segment_.logo_seconds, segment_.repeat_start_seconds);
+                RepeatRemaining(duration_seconds_, segment_.repeat_count, elapsed_seconds, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds);
         }
     }
     return Snapshot();
@@ -126,7 +127,7 @@ TimerSnapshot CountdownTimer::Snapshot() const {
     return TimerSnapshot{state_, remaining_seconds_, duration_seconds_, last_command_id_,
         segment_.plan_id, segment_.segment_index, segment_.repeat_count, segment_.first_repeat,
         segment_.total_repeats, RepeatIndex(duration_seconds_, segment_.repeat_count,
-            segment_.first_repeat, elapsed_segment_seconds_, segment_.logo_seconds, segment_.repeat_start_seconds), elapsed_segment_seconds_, segment_.start_at_master_us, elapsed_segment_microseconds_, segment_.logo_seconds, segment_.repeat_start_seconds};
+            segment_.first_repeat, elapsed_segment_seconds_, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds), elapsed_segment_seconds_, segment_.start_at_master_us, elapsed_segment_microseconds_, segment_.logo_seconds, segment_.repeat_start_seconds, segment_.repeat_end_seconds};
 }
 
 }  // namespace factory_timer

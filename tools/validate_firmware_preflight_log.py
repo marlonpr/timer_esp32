@@ -52,8 +52,9 @@ def main():
     ap.add_argument('firmware_log', type=Path)
     ap.add_argument('--command-id', required=True, help='16-digit run command ID from the controller CSV')
     ap.add_argument('--duration', type=int, default=30)
-    ap.add_argument('--expected-prestart-us', type=int, default=5_000_000)
-    ap.add_argument('--prestart-tolerance-us', type=int, default=1_000_000)
+    ap.add_argument('--expected-prestart-us', type=int, default=6_500_000)
+    ap.add_argument('--prestart-tolerance-us', type=int, default=2_500_000,
+                    help='Delivery allowance for the 6.5 s lead and four-second startup signal')
     args = ap.parse_args()
     if not 1 <= args.duration <= 31: ap.error('--duration must be 1..31 for the retained preflight trace')
     if not re.fullmatch(r'[0-9a-fA-F]{16}', args.command_id):

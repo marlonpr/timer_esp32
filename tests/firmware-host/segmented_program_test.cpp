@@ -94,7 +94,7 @@ int main(){
     assert(!ParseCommand(wire+"|0",parsed,error));
     assert(ParseCommand(wire+"|4",parsed,error) && parsed.logo_seconds==4);
     assert(ParseCommand(wire+"|4|4",parsed,error) && parsed.repeat_start_seconds==4);
-    for(auto bad:{"|4|0","|4|3","|4|5","|0|4","|4|4|4"})assert(!ParseCommand(wire+bad,parsed,error));
+    for(auto bad:{"|4|0","|4|3","|4|5","|0|4","|4|4|3","|4|4|4|4"})assert(!ParseCommand(wire+bad,parsed,error));
     for(auto bad:{"|3","|5","|4|1"})assert(!ParseCommand(wire+bad,parsed,error));
     assert(!ParseCommand("FCT2|CMD|START_AT|000000000000000B|5999|9000000|0000000000000123|1|2|1|2|0000000000000456|0000000000000000",parsed,error));
     const std::string maximum_command="FCT2|CMD|START_AT|FFFFFFFFFFFFFFFF|1|9223372036854775807|FFFFFFFFFFFFFFFF|4294967295|6000|4294961296|4294967295|FFFFFFFFFFFFFFFF|FFFFFFFFFFFFFFFF";
@@ -112,12 +112,12 @@ int main(){
     std::cout<<"EXEC_STATUS_FIXTURE="<<buffer<<'\n';
     TimerSnapshot logo_fixture{TimerState::Running,0,20,11,0x123,1,3,1,3,1,20,9000000,20000500,4};
     FormatExecutionStatus(buffer,sizeof(buffer),"ESP01",0x789,0x456,logo_fixture,6000000,129,20000500);
-    assert(std::string(buffer)=="FCT2|EXEC_STATUS|ESP01|0000000000000789|0000000000000456|0000000000000123|1|000000000000000B|RUNNING|20|3|1|3|1|20|9000000|6000000|129|20000500|4|0");
+    assert(std::string(buffer)=="FCT2|EXEC_STATUS|ESP01|0000000000000789|0000000000000456|0000000000000123|1|000000000000000B|RUNNING|20|3|1|3|1|20|9000000|6000000|129|20000500|4|0|4");
     std::cout<<"LOGO_EXEC_STATUS_FIXTURE="<<buffer<<'\n';
     logo_fixture.repeat_start_seconds=4;logo_fixture.current_repeat=2;
     logo_fixture.elapsed_segment_seconds=24;
     FormatExecutionStatus(buffer,sizeof(buffer),"ESP01",0x789,0x456,logo_fixture,6000000,129,24000500);
-    assert(std::string(buffer)=="FCT2|EXEC_STATUS|ESP01|0000000000000789|0000000000000456|0000000000000123|1|000000000000000B|RUNNING|20|3|1|3|2|24|9000000|6000000|129|24000500|4|4");
+    assert(std::string(buffer)=="FCT2|EXEC_STATUS|ESP01|0000000000000789|0000000000000456|0000000000000123|1|000000000000000B|RUNNING|20|3|1|3|2|24|9000000|6000000|129|24000500|4|4|4");
     std::cout<<"REPEAT_START_EXEC_STATUS_FIXTURE="<<buffer<<'\n';
     length=FormatSyncReply(buffer,sizeof(buffer),"ESP15",UINT64_MAX,INT64_MAX,INT64_MAX,INT64_MAX,INT64_MAX,UINT32_MAX,true,INT32_MAX,"FE:FF:FF:FF:FF:FF");
     assert(length>0 && length<=int(kMaxPacketLength));

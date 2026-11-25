@@ -21,8 +21,8 @@ constexpr int64_t kHalfSecond = 500000;
 SemaphoreHandle_t mutex{};
 esp_timer_handle_t timer{};
 bool ready{}, active{};
-int64_t intro_end{}, epoch{};
-uint32_t duration{}, repeats{}, logo{}, repeat_start{};
+int64_t epoch{};
+uint32_t duration{}, repeats{}, logo{}, repeat_start{}, repeat_end{};
 
 void WriteOutput(bool on) {
     gpio_set_level(kPin, on ? kActiveLevel : kInactiveLevel);
@@ -35,25 +35,31 @@ void UpdateLocked() {
     (void)esp_timer_stop(timer);
     if (!active) { WriteOutput(false); return; }
     const int64_t local_now = esp_timer_get_time();
+    const int64_t disciplined_now = rtc_discipline_local_to_disciplined_us(local_now);
     int64_t next_local{};
     bool on{};
-    if (local_now < intro_end) {
+    const int64_t intro_begin = epoch - 4000000;
+    if (disciplined_now < intro_begin) {
+        // Acceptance may differ across boards or be retried. Neither it nor a
+        // callback's entry time is an epoch: the first signal is [T*-4s,T*).
+        next_local = rtc_discipline_disciplined_to_local_us(intro_begin);
+    } else if (disciplined_now < epoch) {
         on = true;
-        next_local = intro_end;
+        next_local = rtc_discipline_disciplined_to_local_us(epoch);
     } else {
-        const int64_t disciplined_now = rtc_discipline_local_to_disciplined_us(local_now);
         const int64_t elapsed = disciplined_now - epoch;
-        const int64_t cycle = (static_cast<int64_t>(duration) + logo + repeat_start) * 1000000;
-        if (elapsed >= static_cast<int64_t>(factory_timer::SegmentSeconds(duration, repeats, logo, repeat_start)) * 1000000) {
+        const int64_t cycle = (static_cast<int64_t>(duration) + repeat_end + repeat_start) * 1000000;
+        if (elapsed >= static_cast<int64_t>(factory_timer::SegmentSeconds(duration, repeats, logo, repeat_start, repeat_end)) * 1000000) {
             active = false;
             WriteOutput(false);
             return;
         }
-        const int64_t index = elapsed < 0 ? 0 : elapsed / cycle;
+        const int64_t index = elapsed < 0 ? 0 : std::min<int64_t>(elapsed / cycle, repeats - 1);
+        const bool last = index + 1 == repeats;
         const int64_t logo_begin = epoch + index * cycle + static_cast<int64_t>(duration) * 1000000;
-        const int64_t start_begin = logo_begin + static_cast<int64_t>(logo) * 1000000;
+        const int64_t start_begin = logo_begin + static_cast<int64_t>(last ? logo : repeat_end) * 1000000;
         int64_t next_disciplined = logo_begin;
-        if (repeat_start != 0 && disciplined_now >= start_begin) {
+        if (!last && repeat_start != 0 && disciplined_now >= start_begin) {
             on = true;
             next_disciplined = epoch + (index + 1) * cycle;
         } else if (disciplined_now >= logo_begin) {
@@ -103,14 +109,15 @@ bool Init() {
 
 bool Ready() { return ready; }
 
-void Schedule(int64_t start_disciplined_us, uint32_t seconds, uint32_t count, uint32_t logo_seconds, uint32_t repeat_start_seconds) {
+void Schedule(int64_t start_disciplined_us, uint32_t seconds, uint32_t count, uint32_t logo_seconds, uint32_t repeat_start_seconds,
+              uint32_t repeat_end_seconds) {
     if (!ready) return;
     xSemaphoreTake(mutex, portMAX_DELAY);
-    active = logo_seconds == factory_timer::kRepetitionLogoSeconds && seconds > 0 && count > 0 &&
+    active = (logo_seconds == factory_timer::kRepetitionLogoSeconds || repeat_start_seconds == factory_timer::kRepetitionLogoSeconds) && seconds > 0 && count > 0 &&
         (repeat_start_seconds == 0 || repeat_start_seconds == factory_timer::kRepetitionLogoSeconds);
     epoch = start_disciplined_us;
     duration = seconds; repeats = count; logo = logo_seconds; repeat_start = repeat_start_seconds;
-    intro_end = esp_timer_get_time() + 4000000;
+    repeat_end = factory_timer::RepeatEndSeconds(logo_seconds, repeat_end_seconds);
     UpdateLocked();
     xSemaphoreGive(mutex);
 }

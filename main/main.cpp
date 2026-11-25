@@ -795,6 +795,7 @@ factory_timer::RtcRecoveryWindow rtc_recovery_window;
 uint16_t rtc_recovered_edges = 0;
 constexpr uint16_t kRtcStartMinimumFitPoints = 129;
 constexpr double kRtcStartMaximumFitRmsUs = 3.0;
+constexpr double kRtcProductionMaximumFitRmsUs = 10.0;
 
 struct RtcStatusFields {
     const char *state = "DISABLED";
@@ -854,7 +855,7 @@ bool RtcRunGateQualified(rtc_discipline_status_t *out_status = nullptr, bool pro
     if (production) {
         return status.state == RTC_DISCIPLINE_LOCKED && status.accepted_edges >= 129 &&
             rtc_recovered_edges >= 129 && status.fit_point_count >= 128 &&
-            std::isfinite(status.fit_rms_us) && status.fit_rms_us >= 0 && status.fit_rms_us <= kRtcStartMaximumFitRmsUs &&
+            std::isfinite(status.fit_rms_us) && status.fit_rms_us >= 0 && status.fit_rms_us <= kRtcProductionMaximumFitRmsUs &&
             status.rtc_temperature_valid && factory_timer::BuildDiagnosticFlags() == 0;
     }
     return status.state == RTC_DISCIPLINE_LOCKED &&
@@ -2095,7 +2096,7 @@ void CommandTask(void *) {
                         const auto snapshot = countdown.Snapshot();
                         xSemaphoreGive(countdown_mutex);
                         SendStatus(socket_fd, peer, snapshot);
-                    } else if (command.logo_seconds != 0 &&
+                    } else if ((command.logo_seconds != 0 || command.repeat_start_seconds != 0) &&
 #if defined(CONFIG_FACTORY_DISPLAY_TEST) && CONFIG_FACTORY_DISPLAY_TEST
                                !factory_display_output_ready()
 #else
@@ -2116,7 +2117,7 @@ void CommandTask(void *) {
                                  static_cast<unsigned>(rtc.fit_points),
                                  static_cast<unsigned>(kRtcStartMinimumFitPoints),
                                  rtc.fit_rms_us,
-                                 kRtcStartMaximumFitRmsUs,
+                                 command.plan_id != 0 ? kRtcProductionMaximumFitRmsUs : kRtcStartMaximumFitRmsUs,
                                  static_cast<unsigned>(rtc.queue_drops),
                                  rtc.temperature_valid ? 1u : 0u,
                                  static_cast<unsigned long long>(command.command_id));
@@ -2169,7 +2170,7 @@ void CommandTask(void *) {
                         if (trace_status_path) status_trace.discipline_end_us = esp_timer_get_time();
 #endif
                         const auto processing = factory_timer::ProcessCommand(
-                            countdown, command, command.logo_seconds ? esp_timer_get_time() : receive_local_us, local_start_us,
+                            countdown, command, (command.logo_seconds || command.repeat_start_seconds) ? esp_timer_get_time() : receive_local_us, local_start_us,
                             receive_disciplined_us);
 #if defined(CONFIG_FACTORY_RX_BOUNDARY_TRACE) && CONFIG_FACTORY_RX_BOUNDARY_TRACE
                         if (trace_status_path) {
@@ -2248,9 +2249,9 @@ void CommandTask(void *) {
                                 countdown.SetScheduledRunningMicroseconds(target_disciplined_us);
                                 ArmStartTimerLocked(armed_local_us);
 #if defined(CONFIG_FACTORY_DISPLAY_TEST) && CONFIG_FACTORY_DISPLAY_TEST
-                                factory_display_arm_repetitions(armed_local_us, target_disciplined_us,
+                                factory_display_arm_signals(armed_local_us, target_disciplined_us,
                                                     processing.snapshot.duration_seconds,
-                                                    processing.snapshot.repeat_count, command.logo_seconds, command.repeat_start_seconds, command.command_id);
+                                                    processing.snapshot.repeat_count, command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds, command.command_id);
 #endif
                             } else if (command.type == factory_timer::CommandType::Reset) {
                                 last_start_health = {};

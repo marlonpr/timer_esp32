@@ -56,6 +56,7 @@ struct CommandPacket {
     uint64_t expected_previous_command_id{};
     uint32_t logo_seconds{};
     uint32_t repeat_start_seconds{};
+    uint32_t repeat_end_seconds{UINT32_MAX}; // Omitted legacy field uses logo_seconds.
 };
 
 struct SyncRequestPacket {

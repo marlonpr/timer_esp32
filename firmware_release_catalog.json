@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "firmwareVersion": "6.24.12-rc1",
+  "builds": [
+    {
+      "deviceId": "ESP01",
+      "buildId": "a62b0a0b",
+      "elfSha256": "a62b0a0b8332e641a1d0b8da1c98d0f37c09530bbb4076811576b76838dec788"
+    },
+    {
+      "deviceId": "ESP02",
+      "buildId": "23da6f36",
+      "elfSha256": "23da6f362778a382375cdb5778e24dbbbb2fbccc3fc821e17b02dad23ecc282e"
+    },
+    {
+      "deviceId": "ESP03",
+      "buildId": "65064f1e",
+      "elfSha256": "65064f1e5bc3b15681b523907454c54f262dc1bd0c4c11d801e374f9a1429921"
+    },
+    {
+      "deviceId": "ESP04",
+      "buildId": "7aa60274",
+      "elfSha256": "7aa602745a3df5a78ea219d1ea296425ea8aa84adb5e67690f8f46b11246fe4f"
+    },
+    {
+      "deviceId": "ESP05",
+      "buildId": "b7b2192e",
+      "elfSha256": "b7b2192e3aab8ebee0eef18055dc212d73b44b53a57c8d2e457f9078a2fa6578"
+    },
+    {
+      "deviceId": "ESP06",
+      "buildId": "a07cd9f2",
+      "elfSha256": "a07cd9f20ec9a9b7298bd6112df2a60b3ff1c86de56930c544dd4417a28a420e"
+    },
+    {
+      "deviceId": "ESP07",
+      "buildId": "5d6a91d3",
+      "elfSha256": "5d6a91d3051a2be2deb43a1d65f22fbdb5a04d0c78b3ba7ea88b6baa2245a04d"
+    },
+    {
+      "deviceId": "ESP08",
+      "buildId": "6f2148ec",
+      "elfSha256": "6f2148ec0dc4a1c22abc0dec7459177f6df12a500bf5f2ce3144889bef9d53ee"
+    },
+    {
+      "deviceId": "ESP09",
+      "buildId": "3aecad06",
+      "elfSha256": "3aecad06fdb8781bcea673e50a4dfcbd554f7f4b83433659c777b10840cd53cc"
+    },
+    {
+      "deviceId": "ESP10",
+      "buildId": "90443ce8",
+      "elfSha256": "90443ce87cfb639c7d4d40673b7b7b56edfaef1fa375cb17721b4569cf1609fb"
+    },
+    {
+      "deviceId": "ESP11",
+      "buildId": "8399fd62",
+      "elfSha256": "8399fd62cd25391bcf113aa51a814fac7d81b35c6345da6d7808b2bb31c26088"
+    },
+    {
+      "deviceId": "ESP12",
+      "buildId": "63cc0312",
+      "elfSha256": "63cc031285b5e40da438cb9285b47271e503a30e6b88401a45ff9f3318461aa9"
+    },
+    {
+      "deviceId": "ESP13",
+      "buildId": "168d337b",
+      "elfSha256": "168d337b334079217ec484bf605f64d7636b1e72b504fa9df54a0a521eb071a4"
+    },
+    {
+      "deviceId": "ESP14",
+      "buildId": "d10aaf2a",
+      "elfSha256": "d10aaf2a8c7adb7f7bd314ce9a29b3bd3c167b0401d98eec2b2cb9aa0f317c38"
+    }
+  ]
+}

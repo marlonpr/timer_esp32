@@ -124,3 +124,12 @@ namespace factory_output {
 bool Init(){return true;} bool Ready(){return true;}
 void Schedule(int64_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t){} void Cancel(){}
 }
+
+namespace warning_output {
+bool Init(){return true;} bool Ready(){return true;}
+ScheduleResult Schedule(int64_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t warning,bool) {
+    assert(warning == 0);
+    return {true,0,0};
+}
+void Cancel(){}
+}

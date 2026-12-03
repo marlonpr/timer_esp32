@@ -1,6 +1,7 @@
 set(FACTORY_DISPLAY_SRCS
     "factory_display.cpp"
     "repetition_output.cpp"
+    "warning_output.cpp"
     "cpu0_latency_monitor.cpp"
     "logo_bitmap.cpp"
 )

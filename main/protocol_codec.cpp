@@ -82,7 +82,10 @@ bool ParseCommandFields(std::string_view packet, CommandPacket& output, ParseErr
         std::array<std::string_view, 14> extended{};
         std::array<std::string_view, 15> starts{};
         std::array<std::string_view, 16> ends{};
-        const bool has_repeat_end = SplitExact(packet, ends);
+        std::array<std::string_view, 18> warnings{};
+        const bool has_warning = SplitExact(packet, warnings);
+        const bool has_repeat_end = has_warning || SplitExact(packet, ends);
+        if (has_warning) std::copy_n(warnings.begin(), ends.size(), ends.begin());
         const bool has_repeat_start = has_repeat_end || SplitExact(packet, starts);
         if (has_repeat_end) std::copy_n(ends.begin(), starts.size(), starts.begin());
         const bool has_logo = has_repeat_start || SplitExact(packet, extended);
@@ -99,9 +102,12 @@ bool ParseCommandFields(std::string_view packet, CommandPacket& output, ParseErr
             std::string(segment[4]) + "|" + std::string(segment[5]);
         CommandPacket parsed{};
         if (!ParseCommandFields(base, parsed, error)) return false;
+        uint32_t warning_last_only{};
         if ((has_logo && (!ParseDecimal(extended[13], parsed.logo_seconds) || (parsed.logo_seconds != kRepetitionLogoSeconds && !(has_repeat_end && parsed.logo_seconds == 0)))) ||
             (has_repeat_start && (!ParseDecimal(starts[14], parsed.repeat_start_seconds) || parsed.repeat_start_seconds != kRepetitionLogoSeconds)) ||
             (has_repeat_end && (!ParseDecimal(ends[15], parsed.repeat_end_seconds) || (parsed.repeat_end_seconds != 0 && parsed.repeat_end_seconds != kRepetitionLogoSeconds))) ||
+            (has_warning && (!ParseDecimal(warnings[16], parsed.warning_seconds) || !ValidWarningSeconds(parsed.warning_seconds) ||
+                             !ParseDecimal(warnings[17], warning_last_only) || warning_last_only > 1)) ||
             !ParseCommandId(segment[6], parsed.plan_id) ||
             !ParseDecimal(segment[7], parsed.segment_index) ||
             !ParseDecimal(segment[8], parsed.repeat_count) ||
@@ -114,6 +120,7 @@ bool ParseCommandFields(std::string_view packet, CommandPacket& output, ParseErr
             error = ParseError::Duration;
             return false;
         }
+        parsed.warning_last_only = warning_last_only != 0;
         output = parsed;
         return true;
     }

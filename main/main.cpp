@@ -2105,6 +2105,15 @@ void CommandTask(void *) {
                                ) {
                         ESP_LOGE(kTag, "START refused: GPIO33 output is unavailable");
                         SendAck(socket_fd, peer, command, factory_timer::AckResult::Invalid);
+                    } else if (command.warning_seconds != 0 && factory_timer::WarningOutputAdmission(command,
+#if defined(CONFIG_FACTORY_DISPLAY_TEST) && CONFIG_FACTORY_DISPLAY_TEST
+                               factory_display_warning_output_ready()
+#else
+                               false
+#endif
+                               ) == factory_timer::AckResult::Invalid) {
+                        ESP_LOGE(kTag, "START refused: GPIO32 warning output is unavailable");
+                        SendAck(socket_fd, peer, command, factory_timer::AckResult::Invalid);
                     } else if ((command.type == factory_timer::CommandType::StartAt ||
                                 command.type == factory_timer::CommandType::Start) &&
                                !RtcRunGateQualified(nullptr, command.plan_id != 0)) {
@@ -2251,7 +2260,9 @@ void CommandTask(void *) {
 #if defined(CONFIG_FACTORY_DISPLAY_TEST) && CONFIG_FACTORY_DISPLAY_TEST
                                 factory_display_arm_signals(armed_local_us, target_disciplined_us,
                                                     processing.snapshot.duration_seconds,
-                                                    processing.snapshot.repeat_count, command.logo_seconds, command.repeat_start_seconds, command.repeat_end_seconds, command.command_id);
+                                                    processing.snapshot.repeat_count, command.logo_seconds, command.repeat_start_seconds,
+                                                    command.repeat_end_seconds, command.command_id, command.first_repeat, command.total_repeats,
+                                                    command.warning_seconds, command.warning_last_only);
 #endif
                             } else if (command.type == factory_timer::CommandType::Reset) {
                                 last_start_health = {};

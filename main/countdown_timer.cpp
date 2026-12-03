@@ -30,6 +30,7 @@ AckResult CountdownTimer::Apply(const CommandPacket& command, int64_t now_micros
                      old.duration_seconds != command.duration_seconds || old.repeat_count != command.repeat_count ||
                      old.logo_seconds != command.logo_seconds || old.repeat_start_seconds != command.repeat_start_seconds ||
                      old.repeat_end_seconds != command.repeat_end_seconds ||
+                     old.warning_seconds != command.warning_seconds || old.warning_last_only != command.warning_last_only ||
                      old.first_repeat != command.first_repeat || old.total_repeats != command.total_repeats ||
                      old.start_at_master_us != command.start_at_master_us ||
                      old.expected_boot_id != command.expected_boot_id ||

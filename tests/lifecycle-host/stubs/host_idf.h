@@ -92,7 +92,17 @@ static inline TaskHandle_t xTaskGetCurrentTaskHandleForCore(int c) {(void)c;retu
 static inline TaskHandle_t xTaskGetCurrentTaskHandle(void) {return host_current_task;}
 static inline SemaphoreHandle_t xSemaphoreCreateMutex(void) {return (void*)1;}
 static inline SemaphoreHandle_t xSemaphoreCreateBinary(void) {return (void*)1;}
-static inline BaseType_t xSemaphoreTake(SemaphoreHandle_t h,TickType_t t) {(void)h;(void)t;return pdTRUE;}
+#ifdef FACTORY_WARNING_OUTPUT_HOST_HOOKS
+BaseType_t host_warning_take_mutex(TickType_t timeout);
+#endif
+static inline BaseType_t xSemaphoreTake(SemaphoreHandle_t h,TickType_t t) {
+    (void)h;
+#ifdef FACTORY_WARNING_OUTPUT_HOST_HOOKS
+    return host_warning_take_mutex(t);
+#else
+    (void)t;return pdTRUE;
+#endif
+}
 static inline BaseType_t xSemaphoreGive(SemaphoreHandle_t h) {(void)h;return pdTRUE;}
 static inline void vSemaphoreDelete(SemaphoreHandle_t h) {(void)h;}
 static inline QueueHandle_t xQueueCreate(unsigned n,unsigned sz) {(void)n;(void)sz;return (void*)1;}

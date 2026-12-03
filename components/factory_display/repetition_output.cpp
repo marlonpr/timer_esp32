@@ -1,4 +1,5 @@
 #include "repetition_output.h"
+#include "signal_output_pins.h"
 #include "../../main/segment_schedule.h"
 #include "sdkconfig.h"
 #include "driver/gpio.h"
@@ -14,9 +15,6 @@
 
 namespace factory_output {
 namespace {
-constexpr gpio_num_t kPin = static_cast<gpio_num_t>(33);
-constexpr uint32_t kActiveLevel = 0;
-constexpr uint32_t kInactiveLevel = 1;
 constexpr int64_t kHalfSecond = 500000;
 SemaphoreHandle_t mutex{};
 esp_timer_handle_t timer{};
@@ -25,7 +23,7 @@ int64_t epoch{};
 uint32_t duration{}, repeats{}, logo{}, repeat_start{}, repeat_end{};
 
 void WriteOutput(bool on) {
-    gpio_set_level(kPin, on ? kActiveLevel : kInactiveLevel);
+    factory_signal_pins::WritePrimary(on);
 }
 
 // All callers are task context. This short mutex serializes RESET/replacement

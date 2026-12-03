@@ -12,6 +12,12 @@ struct CommandProcessingResult {
     TimerSnapshot snapshot;
 };
 
+// Test the output before applying the command. A warning-off packet must
+// still work if GPIO32 initialization failed.
+constexpr AckResult WarningOutputAdmission(const CommandPacket& command, bool output_ready) {
+    return command.warning_seconds == 0 || output_ready ? AckResult::Accepted : AckResult::Invalid;
+}
+
 CommandProcessingResult ProcessCommand(CountdownTimer& timer, const CommandPacket& command,
                                        int64_t now_microseconds,
                                        int64_t absolute_local_start_microseconds = 0,

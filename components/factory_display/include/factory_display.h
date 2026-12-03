@@ -28,6 +28,7 @@ void factory_display_arm_segment(int64_t local_start_us, int64_t start_disciplin
                                  uint32_t duration_seconds, uint32_t repeat_count,
                                  uint64_t command_id);
 bool factory_display_output_ready(void);
+bool factory_display_warning_output_ready(void);
 void factory_display_arm_program(int64_t local_start_us, int64_t start_disciplined_us,
     uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds, uint64_t command_id);
 void factory_display_arm_repetitions(int64_t local_start_us, int64_t start_disciplined_us,
@@ -35,7 +36,8 @@ void factory_display_arm_repetitions(int64_t local_start_us, int64_t start_disci
     uint32_t repeat_start_seconds, uint64_t command_id);
 void factory_display_arm_signals(int64_t local_start_us, int64_t start_disciplined_us,
     uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds,
-    uint32_t repeat_start_seconds, uint32_t repeat_end_seconds, uint64_t command_id);
+    uint32_t repeat_start_seconds, uint32_t repeat_end_seconds, uint64_t command_id,
+    uint32_t first_repeat, uint32_t total_repeats, uint32_t warning_seconds, bool warning_last_only);
 void factory_display_arm(int64_t local_start_us, int64_t start_disciplined_us,
                          uint32_t duration_seconds, uint64_t command_id);
 

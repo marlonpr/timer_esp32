@@ -139,7 +139,7 @@ int main() {
         countdown.SetScheduledRunningMicroseconds(disciplined_tstar);
         started=false;
         factory_display_begin_run_monitor(command,local_tstar);
-        factory_display_arm_signals(local_tstar,disciplined_tstar,duration,repeats,logo,start,end,command);
+        factory_display_arm_signals(local_tstar,disciplined_tstar,duration,repeats,logo,start,end,command,1,repeats,0,false);
         try{DisplayTask(nullptr);}catch(const RunComplete&){}
         assert(started && frames.size()==seconds+1 && frames==expected);
         const bool intro=logo==4 || start==4;
@@ -164,7 +164,7 @@ int main() {
         frames.clear();targets.clear();intro_targets.clear();intro_deadlines.clear();
         commit_target_calls=commit_calls=output_cancels=0;started=false;
         cancel_at=accepted+offset;
-        factory_display_arm_signals(local_tstar,rtc_discipline_local_to_disciplined_us(local_tstar),20,3,4,4,0,++command);
+        factory_display_arm_signals(local_tstar,rtc_discipline_local_to_disciplined_us(local_tstar),20,3,4,4,0,++command,1,3,0,false);
         try{DisplayTask(nullptr);}catch(const RunComplete&){}
         assert(output_cancels==1 && !publication_active && !started && frames.empty());
         assert(commit_calls==0 && commit_target_calls==(offset>2500000?1u:0u));
@@ -183,7 +183,7 @@ int main() {
     arm.duration_seconds=5;arm.logo_seconds=4;arm.repeat_start_seconds=4;arm.repeat_end_seconds=0;
     assert(countdown.Apply(arm,host_now_us,local_tstar)==factory_timer::AckResult::Accepted);
     countdown.SetScheduledRunningMicroseconds(rtc_discipline_local_to_disciplined_us(local_tstar));
-    factory_display_arm_signals(local_tstar,rtc_discipline_local_to_disciplined_us(local_tstar),5,1,4,4,0,command);
+    factory_display_arm_signals(local_tstar,rtc_discipline_local_to_disciplined_us(local_tstar),5,1,4,4,0,command,1,1,0,false);
     try{DisplayTask(nullptr);}catch(const RunComplete&){}
     assert(intro_deadlines[0]==local_tstar-4000000 && intro_targets[0]==local_tstar-3999500);
     assert(targets.front()==local_tstar && s_isr_publish_trace[0].boundary==0);
@@ -195,4 +195,13 @@ int main() {
 namespace factory_output {
 bool Init(){return true;} bool Ready(){return true;}
 void Schedule(int64_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t){} void Cancel(){++output_cancels;}
+}
+
+namespace warning_output {
+bool Init(){return true;} bool Ready(){return true;}
+ScheduleResult Schedule(int64_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t warning,bool) {
+    assert(warning == 0);
+    return {true,0,0};
+}
+void Cancel(){}
 }

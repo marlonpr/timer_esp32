@@ -2,6 +2,7 @@
 #include "../../main/segment_schedule.h"
 #include "display_backend.h"
 #include "repetition_output.h"
+#include "warning_output.h"
 #include "cpu0_latency_monitor.h"
 #include "logo_bitmap.h"
 #include "rtc_discipline.h"
@@ -1714,6 +1715,11 @@ extern "C" bool factory_display_init(const char* device_id, uint8_t brightness) 
     } else {
         ESP_LOGI(kTag, "Repetition output ready: GPIO33 active=LOW idle=HIGH startup=[T*-4s,T*) LOW logo=4s blink=500ms LOW/500ms HIGH");
     }
+    if (!warning_output::Init()) {
+        ESP_LOGE(kTag, "GPIO32 warning output could not initialize; warning START will be refused");
+    } else {
+        ESP_LOGI(kTag, "Warning output ready: GPIO32 active=LOW idle=HIGH pulse=4s");
+    }
 
     // Establish a known visible idle frame before the scheduler task starts.
     RenderIdleToBackBuffer();
@@ -1760,6 +1766,7 @@ extern "C" void factory_display_arm_segment(int64_t local_start_us, int64_t star
 }
 
 extern "C" bool factory_display_output_ready(void) { return factory_output::Ready(); }
+extern "C" bool factory_display_warning_output_ready(void) { return warning_output::Ready(); }
 
 extern "C" void factory_display_arm_program(int64_t local_start_us, int64_t start_disciplined_us,
     uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds, uint64_t command_id) {
@@ -1771,14 +1778,29 @@ extern "C" void factory_display_arm_repetitions(int64_t local_start_us, int64_t 
     uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds,
     uint32_t repeat_start_seconds, uint64_t command_id) {
     factory_display_arm_signals(local_start_us, start_disciplined_us, duration_seconds, repeat_count,
-        logo_seconds, repeat_start_seconds, factory_timer::kLegacyRepeatEndSeconds, command_id);
+        logo_seconds, repeat_start_seconds, factory_timer::kLegacyRepeatEndSeconds, command_id, 1, repeat_count, 0, false);
 }
 
 extern "C" void factory_display_arm_signals(int64_t local_start_us, int64_t start_disciplined_us,
     uint32_t duration_seconds, uint32_t repeat_count, uint32_t logo_seconds,
-    uint32_t repeat_start_seconds, uint32_t repeat_end_seconds, uint64_t command_id) {
+    uint32_t repeat_start_seconds, uint32_t repeat_end_seconds, uint64_t command_id,
+    uint32_t first_repeat, uint32_t total_repeats, uint32_t warning_seconds, bool warning_last_only) {
     if (!s_ready.load() || s_command_queue == nullptr || repeat_count == 0) return;
     factory_output::Schedule(start_disciplined_us, duration_seconds, repeat_count, logo_seconds, repeat_start_seconds, repeat_end_seconds);
+    const auto warning = warning_output::Schedule(start_disciplined_us, duration_seconds, repeat_count, first_repeat,
+        total_repeats, logo_seconds, repeat_start_seconds, repeat_end_seconds, warning_seconds, warning_last_only);
+    if (warning_seconds != 0) {
+        const char* mode = warning_last_only ? "last repetition only" : "every repetition";
+        if (!warning.ok) {
+            ESP_LOGE(kTag, "Warning not armed: %u s before end, %s; GPIO32 kept HIGH", static_cast<unsigned>(warning_seconds), mode);
+        } else if (warning.pulse_count == 0) {
+            ESP_LOGI(kTag, "Warning armed: %u s before end, %s, 0 pulses in this segment", static_cast<unsigned>(warning_seconds), mode);
+        } else {
+            ESP_LOGI(kTag, "Warning armed: %u s before end, %s, %u pulses, first at T*+%u s",
+                static_cast<unsigned>(warning_seconds), mode, static_cast<unsigned>(warning.pulse_count),
+                static_cast<unsigned>(warning.first_elapsed_seconds));
+        }
+    }
     DisplayCommand command{};
     command.repeat_count = repeat_count;
     command.logo_seconds = logo_seconds;
@@ -1815,6 +1837,7 @@ extern "C" void factory_display_begin_run_monitor(uint64_t command_id,
 }
 
 extern "C" void factory_display_reset(void) {
+    warning_output::Cancel();
     factory_output::Cancel();
     if (!s_ready.load() || s_command_queue == nullptr) return;
     DisplayCommand command{};

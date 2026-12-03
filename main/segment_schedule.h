@@ -9,6 +9,11 @@ constexpr uint32_t kMaximumRepeatDurationSeconds = 5999;
 constexpr uint32_t kMaximumSegmentDurationSeconds = 6000;
 
 constexpr uint32_t kRepetitionLogoSeconds = 4;
+constexpr uint32_t kWarningPulseSeconds = 4;
+constexpr uint32_t kMaximumWarningSeconds = kMaximumRepeatDurationSeconds - 10;
+constexpr bool ValidWarningSeconds(uint32_t seconds) {
+    return seconds >= kWarningPulseSeconds && seconds <= kMaximumWarningSeconds;
+}
 constexpr uint32_t kLegacyRepeatEndSeconds = UINT32_MAX;
 inline uint32_t RepeatEndSeconds(uint32_t logo, uint32_t end) {
     return end == kLegacyRepeatEndSeconds ? logo : end;
